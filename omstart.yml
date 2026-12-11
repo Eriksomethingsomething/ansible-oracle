@@ -1,0 +1,32 @@
+- name: Kontrollert omstart av serveren
+  hosts: oracle
+  become: true
+
+  tasks:
+    - name: Sjekk om serveren trenger omstart
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: omstart
+
+    - name: Start serveren på nytt (bare hvis det trengs)
+      ansible.builtin.reboot:
+        reboot_timeout: 600
+      when: omstart.stat.exists
+
+    - name: Vent til nettsiden svarer igjen
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8082
+        status_code: 200
+      register: nettside
+      until: nettside.status == 200
+      retries: 30
+      delay: 5
+
+    - name: Hent liste over containere
+      ansible.builtin.command: docker ps
+      register: containere
+      changed_when: false
+
+    - name: Vis containerne
+      ansible.builtin.debug:
+        var: containere.stdout_lines
