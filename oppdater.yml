@@ -1,0 +1,27 @@
+- name: Trygge oppdateringer av serveren
+  hosts: oracle
+  become: true
+
+  tasks:
+    - name: Oppdater pakkelisten
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Installer oppdateringer (ikke ny Ubuntu-versjon)
+      ansible.builtin.apt:
+        upgrade: "yes"
+
+    - name: Sjekk om serveren trenger omstart
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: omstart
+
+    - name: Vis om omstart trengs
+      ansible.builtin.debug:
+        msg: "Omstart trengs: {{ omstart.stat.exists }}"
+
+    - name: Sjekk at nettsiden fortsatt svarer
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8082
+        status_code: 200
