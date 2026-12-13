@@ -8,3 +8,8 @@
         user: ubuntu
         key: https://github.com/Eriksomethingsomething.keys
         state: present
+    - name: Fjern plassholder-linjen
+      ansible.builtin.lineinfile:
+        path: /home/ubuntu/.ssh/authorized_keys
+        line: LIM-INN-LINJEN-HER
+        state: absent
