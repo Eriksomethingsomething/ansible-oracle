@@ -1,0 +1,25 @@
+- name: Automatiske sikkerhetsoppdateringer
+  hosts: oracle
+  become: true
+
+  tasks:
+    - name: Installer unattended-upgrades
+      ansible.builtin.apt:
+        name: unattended-upgrades
+        state: present
+        update_cache: true
+
+    - name: Slå på daglig oppdatering
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+        mode: "0644"
+
+    - name: Ikke start serveren på nytt automatisk
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/52automatisk-omstart
+        content: |
+          Unattended-Upgrade::Automatic-Reboot "false";
+        mode: "0644"
