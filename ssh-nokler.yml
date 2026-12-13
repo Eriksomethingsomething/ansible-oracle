@@ -1,0 +1,10 @@
+- name: SSH-nøkler fra GitHub
+  hosts: oracle
+  become: true
+
+  tasks:
+    - name: Legg til nøklene mine fra GitHub
+      ansible.posix.authorized_key:
+        user: ubuntu
+        key: https://github.com/Eriksomethingsomething.keys
+        state: present
