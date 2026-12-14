@@ -1,0 +1,29 @@
+- name: Brannmur
+  hosts: oracle
+  become: true
+
+  tasks:
+    - name: Installer iptables-persistent
+      ansible.builtin.apt:
+        name: iptables-persistent
+        state: present
+
+    - name: Brannmuren lastes ved oppstart
+      ansible.builtin.systemd:
+        name: netfilter-persistent
+        state: started
+        enabled: true
+
+    - name: Les reglene
+      ansible.builtin.command: iptables -S INPUT
+      register: regler
+      changed_when: false
+      check_mode: false
+
+    - name: Sjekk at bare SSH slipper inn
+      ansible.builtin.assert:
+        that:
+          - "'--dport 22 -j ACCEPT' in regler.stdout"
+          - "'-A INPUT -j REJECT' in regler.stdout"
+        fail_msg: "Brannmuren er IKKE som forventet!"
+        success_msg: "Brannmuren er OK: bare SSH slipper inn"
