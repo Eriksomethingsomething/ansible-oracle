@@ -1,0 +1,23 @@
+- name: SSH-sikkerhet
+  hosts: oracle
+  become: true
+
+  tasks:
+    # Våre innstillinger i en egen fil. 00 = leses først = vinner
+    - name: SSH-innstillinger
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/00-sikkerhet.conf
+        content: |
+          PermitRootLogin no
+          PasswordAuthentication no
+          PubkeyAuthentication yes
+        mode: "0644"
+        validate: /usr/sbin/sshd -t -f %s
+      notify: Start SSH på nytt
+
+  handlers:
+    # Kjøres bare hvis fila over ble endret
+    - name: Start SSH på nytt
+      ansible.builtin.systemd:
+        name: ssh
+        state: restarted
