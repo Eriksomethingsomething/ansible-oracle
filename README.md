@@ -29,6 +29,7 @@ Hvorfor ikke fra serveren selv:
 | `omstart.yml` | Starter på nytt bare hvis det trengs, og venter til nettsiden svarer |
 | `sikkerhetsoppdateringer.yml` | Serveren installerer sikkerhetsoppdateringer selv hver dag |
 | `ssh-nokler.yml` | Legger SSH-nøklene mine fra GitHub inn på serveren |
+| `ssh-sikkerhet.yml` | Bare nøkler, ingen passord, og root kan ikke logge inn |
 | `swap.yml` | Lager 2 GB swap, så programmer ikke krasjer når minnet er fullt |
 | `docker.yml` | Installerer Docker og Compose, starter Docker, og gir `ubuntu` tilgang |
 
@@ -36,6 +37,7 @@ Valg jeg har tatt:
 
 - **Ingen automatisk omstart.** Serveren starter aldri på nytt av seg selv. Det gjør jeg med `omstart.yml`.
 - **SSH-nøkler legges bare til, aldri slettes.** Da kan jeg ikke låse meg ute.
+- **Root kan ikke logge inn.** Jeg logger inn som `ubuntu` og bruker `sudo`. Innstillingene ligger i `00-sikkerhet.conf`, så de leses før Oracles egne. SSH-fila testes med `sshd -t` før den lagres.
 - **Swap på 2 GB.** Serveren har bare 1 GB RAM.
 - **Docker fra Ubuntus egne pakker** (`docker.io` og `docker-compose-v2`).
 
@@ -57,10 +59,12 @@ ansible-playbook fil.yml                     # kjør på ordentlig
 git push                                     # lagre på GitHub
 ```
 
+Endrer jeg SSH eller brannmur: hold en innlogging åpen som reserve mens jeg tester.
+
 Alle playbookene er idempotente: de endrer bare det som ikke allerede er riktig.
 
 ## Kjente begrensninger
 
 - Bare én server i `inventory.ini`.
-- SSH-sikkerhet, brannmur og selve appene er fortsatt satt opp for hånd.
+- Brannmur og selve appene er fortsatt satt opp for hånd.
 - `ssh-nokler.yml` fjerner ikke nøkler som er slettet fra GitHub.
