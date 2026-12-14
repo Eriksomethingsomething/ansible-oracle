@@ -1,0 +1,41 @@
+- name: Swap på 2 GB
+  hosts: oracle
+  become: true
+
+  tasks:
+    # 1. Lag fila, bare hvis den ikke finnes
+    - name: Lag swap-fila
+      ansible.builtin.command: fallocate -l 2G /swapfile
+      args:
+        creates: /swapfile
+      register: swapfil
+
+    # 2. Bare root kan lese den (swap kan inneholde passord fra minnet)
+    - name: Bare root kan lese swap-fila
+      ansible.builtin.file:
+        path: /swapfile
+        mode: "0600"
+
+    # 3. Gjør fila om til swap, bare hvis den nettopp ble laget
+    - name: Gjør fila om til swap
+      ansible.builtin.command: mkswap /swapfile
+      when: swapfil.changed
+
+    # 4. Sjekk om swap allerede er slått på (leser bare, endrer ingenting)
+    - name: Sjekk aktiv swap
+      ansible.builtin.command: swapon --show=NAME --noheadings
+      register: aktiv
+      changed_when: false
+      check_mode: false
+
+    # 5. Slå på swap, bare hvis den ikke er på
+    - name: Slå på swap
+      ansible.builtin.command: swapon /swapfile
+      when: "'/swapfile' not in aktiv.stdout"
+
+    # 6. Sørg for at swap er på etter omstart
+    - name: Swap i /etc/fstab
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        regexp: '^/swapfile\s'
+        line: "/swapfile none swap sw 0 0"
