@@ -32,6 +32,8 @@ Hvorfor ikke fra serveren selv:
 | `ssh-sikkerhet.yml` | Bare nøkler, ingen passord, og root kan ikke logge inn |
 | `swap.yml` | Lager 2 GB swap, så programmer ikke krasjer når minnet er fullt |
 | `docker.yml` | Installerer Docker og Compose, starter Docker, og gir `ubuntu` tilgang |
+| `brannmur.yml` | Sjekker at brannmuren er på, og at bare SSH slipper inn |
+| `group_vars/oracle/vault.yml` | Krypterte passord (Grafana, Gmail, ntfy) med Ansible Vault |
 
 Valg jeg har tatt:
 
@@ -40,6 +42,13 @@ Valg jeg har tatt:
 - **Root kan ikke logge inn.** Jeg logger inn som `ubuntu` og bruker `sudo`. Innstillingene ligger i `00-sikkerhet.conf`, så de leses før Oracles egne. SSH-fila testes med `sshd -t` før den lagres.
 - **Swap på 2 GB.** Serveren har bare 1 GB RAM.
 - **Docker fra Ubuntus egne pakker** (`docker.io` og `docker-compose-v2`).
+
+## Vault (passord)
+
+Passordene ligger kryptert i `group_vars/oracle/vault.yml`. Vault-passordet ligger i `~/.vault_pass` på hver maskin (`chmod 600`) og i passordbehandleren min. `ansible.cfg` peker på fila.
+
+- Se: `ansible-vault view group_vars/oracle/vault.yml`
+- Endre: `EDITOR=nano ansible-vault edit group_vars/oracle/vault.yml`
 
 ## Ny maskin
 
@@ -66,5 +75,5 @@ Alle playbookene er idempotente: de endrer bare det som ikke allerede er riktig.
 ## Kjente begrensninger
 
 - Bare én server i `inventory.ini`.
-- Brannmur og selve appene er fortsatt satt opp for hånd.
+- Selve appene (TRAILBOUND, overvåking, Oppetidsvakt) er fortsatt satt opp for hånd.
 - `ssh-nokler.yml` fjerner ikke nøkler som er slettet fra GitHub.
