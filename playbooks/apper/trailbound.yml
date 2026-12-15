@@ -1,0 +1,69 @@
+- name: TRAILBOUND (nettsiden)
+  hosts: oracle
+  become: true
+  vars:
+    repo_mappe: /home/ubuntu/web-projects/docker-web-cicd
+
+  tasks:
+    - name: Installer git
+      ansible.builtin.apt:
+        name: git
+        state: present
+
+    - name: Finnes repoet?
+      ansible.builtin.stat:
+        path: "{{ repo_mappe }}/.git"
+      register: repo
+
+    - name: Klon repoet (bare hvis det mangler)
+      ansible.builtin.git:
+        repo: https://github.com/Eriksomethingsomething/docker-web-cicd.git
+        dest: "{{ repo_mappe }}"
+        version: main
+      become_user: ubuntu
+      when: not repo.stat.exists
+
+    - name: Docker-nettverket
+      ansible.builtin.shell: docker network inspect docker-web-cicd_default >/dev/null 2>&1 || docker network create docker-web-cicd_default
+      register: nett
+      changed_when: nett.stdout != ""
+
+    - name: Docker-volumene
+      ansible.builtin.shell: docker volume inspect {{ item }} >/dev/null 2>&1 || docker volume create {{ item }}
+      loop:
+        - monitoring_grafana_data
+        - monitoring_prometheus_data
+      register: vol
+      changed_when: vol.stdout != ""
+
+    - name: Finnes nettside-imaget?
+      ansible.builtin.command: docker image inspect nginx-website:local
+      register: image
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Bygg nettsiden (bare hvis imaget mangler)
+      ansible.builtin.command: docker build -t nginx-website:local .
+      args:
+        chdir: "{{ repo_mappe }}"
+      when: image.rc != 0
+
+    - name: Start nettsiden
+      ansible.builtin.command: docker compose -p docker-web-cicd up -d
+      args:
+        chdir: "{{ repo_mappe }}"
+      environment:
+        IMAGE_NAME: nginx-website
+        IMAGE_TAG: local
+      register: compose
+      changed_when: "'Started' in compose.stderr or 'Created' in compose.stderr"
+
+    - name: Sjekk at nettsiden svarer
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8082
+        status_code: 200
+      register: svar
+      until: svar.status == 200
+      retries: 15
+      delay: 2

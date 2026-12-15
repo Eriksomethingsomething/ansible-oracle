@@ -9,3 +9,6 @@
 # 2. Grunnmuren
 - import_playbook: playbooks/oppsett/swap.yml
 - import_playbook: playbooks/oppsett/docker.yml
+
+# 3. Appene
+- import_playbook: playbooks/apper/trailbound.yml
