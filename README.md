@@ -4,6 +4,12 @@ Ansible-oppsett som bygger og vedlikeholder Oracle Cloud-serveren min (`docker-w
 
 Ansible kobler seg til serveren over SSH. Ingenting må installeres på serveren utenom SSH og Python.
 
+## Hvorfor
+
+- Serveren kan bygges på nytt fra kode, ikke fra hukommelsen.
+- Hver kjøring gir samme resultat.
+- Alle endringer ligger i Git. Da ser jeg hva som ble endret, og når.
+
 ## Bygg en server med én kommando
 
 ```bash
@@ -44,6 +50,18 @@ ansible-oracle/
 | `oppsett/swap.yml` | Lager 2 GB swap, så programmer ikke krasjer når minnet er fullt |
 | `oppsett/docker.yml` | Installerer Docker og Compose, og gir `ubuntu` tilgang |
 | `apper/trailbound.yml` | Kloner nettsiden, lager nettverk og volumer, bygger og starter TRAILBOUND |
+
+## Sammenheng med docker-web-cicd
+
+| | ansible-oracle | docker-web-cicd |
+| --- | --- | --- |
+| Jobb | Gjør serveren klar | Leverer nye versjoner av nettsiden |
+| Når | Når jeg kjører det | Ved hver push til `main` |
+| Hvordan | `ansible-playbook` over SSH | GitHub Actions → SSH → `~/deploy.sh` |
+
+`trailbound.yml` står for første oppstart. Den kloner repoet og lager Docker-nettverket `docker-web-cicd_default`. Den lager også volumene til overvåkingen og bygger `nginx-website:local`.
+
+Etter det tar CI/CD over. Ansible rører ikke repoet når det først finnes.
 
 ## Valg jeg har tatt
 
@@ -96,6 +114,12 @@ Alle playbookene er idempotente: de endrer bare det som ikke allerede er riktig.
 ## Kjente begrensninger
 
 - Bare én server i `inventory.ini`.
-- Overvåkingen og Oppetidsvakt er fortsatt satt opp for hånd.
-- Portene 8082, 3000 og 9090 er åpne på alle nettverkskort i Docker. Det er Oracles brannmur som stopper dem.
+- `site.yml` kan ikke bygge serveren helt fra null. Dette må gjøres for hånd:
+  - overvåkingen (med Grafana-passordet) og Oppetidsvakt
+  - `~/deploy.sh`
+  - deploy-nøkkelen med tvunget kommando i `authorized_keys`
+- Portene 8082, 3000 og 9090 er åpne på alle nettverkskort i Docker. Docker går forbi iptables. Det er Oracles Security List som stopper dem.
+- `brannmur.yml` sjekker reglene, men lager dem ikke. En server uten Oracles standardregler får derfor ingen brannmur.
 - `ssh-nokler.yml` fjerner ikke nøkler som er slettet fra GitHub.
+- Brukeren `ubuntu` er i docker-gruppen. Det gir nesten samme makt som root.
+- I WSL må repoet ligge i Linux-hjemmemappen (`~`), ikke under `/mnt/c/`. Ellers hopper Ansible over `ansible.cfg`.
