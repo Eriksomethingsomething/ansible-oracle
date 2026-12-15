@@ -1,0 +1,11 @@
+# Bygger en server fra null. Rekkefølgen betyr noe.
+
+# 1. Tilgang og sikkerhet først
+- import_playbook: playbooks/sikkerhet/ssh-nokler.yml
+- import_playbook: playbooks/sikkerhet/ssh-sikkerhet.yml
+- import_playbook: playbooks/sikkerhet/sikkerhetsoppdateringer.yml
+- import_playbook: playbooks/sikkerhet/brannmur.yml
+
+# 2. Grunnmuren
+- import_playbook: playbooks/oppsett/swap.yml
+- import_playbook: playbooks/oppsett/docker.yml
