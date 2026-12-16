@@ -2,7 +2,7 @@
   hosts: oracle
   tasks:
     - name: Sjekk disken
-      ansible.builtin.command: free -h
+      ansible.builtin.command: df -h
       register: disk
       changed_when: false
 
