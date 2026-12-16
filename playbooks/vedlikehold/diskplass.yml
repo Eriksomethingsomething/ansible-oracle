@@ -1,0 +1,11 @@
+- name: Vis diskplass
+  hosts: oracle
+  tasks:
+    - name: Sjekk disken
+      ansible.builtin.command: free -h
+      register: disk
+      changed_when: false
+
+    - name: Vis resultatet
+      ansible.builtin.debug:
+        var: disk.stdout_lines
