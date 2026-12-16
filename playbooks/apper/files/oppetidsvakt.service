@@ -1,0 +1,14 @@
+[Unit]
+Description=Oppetidsvakt
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/oppetidsvakt
+ExecStart=/usr/bin/python3 -u oppetidsvakt.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
