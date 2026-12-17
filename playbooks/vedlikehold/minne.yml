@@ -1,0 +1,11 @@
+- name: Vis minne
+  hosts: oracle
+  tasks:
+    - name: Sjekk minnet
+      ansible.builtin.command: free -h
+      register: minne
+      changed_when: false
+
+    - name: Vis resultatet
+      ansible.builtin.debug:
+        var: minne.stdout_lines
