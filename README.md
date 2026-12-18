@@ -58,20 +58,47 @@ Sikkerhet, oppsett og apper bygger serveren. Vedlikehold er ikke med i `site.yml
 
 ## Playbooks
 
+Playbookene er delt i fire mapper etter hva de gjør. `site.yml` kjører de tre første i rekkefølge. Vedlikehold kjører jeg selv når det trengs.
+
+### 1. Sikkerhet: hvem slipper inn?
+
+Kjøres først, fordi serveren står på internett fra den blir laget.
+
 | Playbook | Hva den gjør |
 | --- | --- |
-| `sikkerhet/ssh-nokler.yml` | Legger SSH-nøklene mine fra GitHub inn på serveren |
-| `sikkerhet/ssh-sikkerhet.yml` | Bare nøkler, ingen passord, og root kan ikke logge inn |
-| `sikkerhet/sikkerhetsoppdateringer.yml` | Serveren installerer sikkerhetsoppdateringer selv hver dag |
-| `sikkerhet/brannmur.yml` | Sjekker at brannmuren er på, og at bare SSH slipper inn |
-| `oppsett/swap.yml` | Lager 2 GB swap, så programmer ikke krasjer når minnet er fullt |
-| `oppsett/docker.yml` | Installerer Docker og Compose, og gir `ubuntu` tilgang |
-| `apper/trailbound.yml` | Kloner nettsiden, lager nettverk og volumer, bygger og starter TRAILBOUND |
-| `apper/oppetidsvakt.yml` | Henter Oppetidsvakt, lager `.env` med passord fra Vault, og kjører den som systemd-tjeneste |
-| `vedlikehold/oppdater.yml` | Oppdaterer pakkene, sier om omstart trengs, og sjekker at nettsiden svarer |
-| `vedlikehold/omstart.yml` | Starter på nytt bare hvis det trengs, og venter til nettsiden svarer |
-| `vedlikehold/diskplass.yml` | Viser diskplassen på serveren |
-| `vedlikehold/minne.yml` | Viser minne og swap på serveren |
+| `ssh-nokler.yml` | Legger SSH-nøklene mine fra GitHub inn på serveren |
+| `ssh-sikkerhet.yml` | Bare nøkler, ingen passord, og root kan ikke logge inn |
+| `sikkerhetsoppdateringer.yml` | Serveren installerer sikkerhetsoppdateringer selv hver dag |
+| `brannmur.yml` | Sjekker at brannmuren er på, og at bare SSH slipper inn |
+
+### 2. Oppsett: hva trenger serveren?
+
+Grunnmuren som appene bygger på.
+
+| Playbook | Hva den gjør |
+| --- | --- |
+| `swap.yml` | Lager 2 GB swap, så programmer ikke krasjer når minnet er fullt |
+| `docker.yml` | Installerer Docker og Compose, og gir `ubuntu` tilgang |
+
+### 3. Apper: hva skal kjøre på serveren?
+
+Kjøres sist, fordi de trenger Docker og et sikret system.
+
+| Playbook | Hva den gjør |
+| --- | --- |
+| `trailbound.yml` | Kloner nettsiden, lager nettverk og volumer, bygger og starter TRAILBOUND |
+| `oppetidsvakt.yml` | Henter Oppetidsvakt, lager `.env` med passord fra Vault, og kjører den som systemd-tjeneste |
+
+### Vedlikehold: holde serveren frisk
+
+Ikke med i `site.yml`. Oppsett gjøres når serveren bygges, vedlikehold når jeg velger det.
+
+| Playbook | Hva den gjør |
+| --- | --- |
+| `oppdater.yml` | Oppdaterer pakkene, sier om omstart trengs, og sjekker at nettsiden svarer |
+| `omstart.yml` | Starter på nytt bare hvis det trengs, og venter til nettsiden svarer |
+| `diskplass.yml` | Viser diskplassen på serveren |
+| `minne.yml` | Viser minne og swap på serveren |
 
 ## Oppetidsvakt
 
