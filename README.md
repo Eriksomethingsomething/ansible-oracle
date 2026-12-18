@@ -1,6 +1,6 @@
 # ansible-oracle
 
-Ansible-oppsett som bygger og vedlikeholder Oracle Cloud-serveren min (`docker-web-cicd`), der nettsiden TRAILBOUND og overvåkingen kjører.
+Ansible-oppsett som sikrer, setter opp og vedlikeholder Oracle Cloud-serveren min (`docker-web-cicd`), der nettsiden TRAILBOUND, overvåkingen og Oppetidsvakt kjører.
 
 Ansible kobler seg til serveren over SSH. Ingenting må installeres på serveren utenom SSH og Python.
 
@@ -20,29 +20,46 @@ ansible-playbook site.yml
 
 1. Sikkerhet: SSH-nøkler, SSH-sikkerhet, sikkerhetsoppdateringer, brannmur
 2. Grunnmur: swap og Docker
-3. Apper: TRAILBOUND
+3. Apper: TRAILBOUND og Oppetidsvakt
+
+Rekkefølgen betyr noe: serveren sikres før noe annet, og Docker må finnes før appene kan starte.
 
 ## Struktur
 
 ```text
 ansible-oracle/
-├── ansible.cfg                  innstillinger
-├── inventory.ini                serverlista
-├── site.yml                     kjører alt oppsett
-├── group_vars/oracle/vault.yml  krypterte passord
+├── ansible.cfg            innstillinger: SSH-nøkkel og Vault-passordfil
+├── inventory.ini          serverlista: hvilke servere Ansible styrer
+├── site.yml               kjører alt oppsett i riktig rekkefølge
+├── group_vars/oracle/
+│   └── vault.yml          krypterte passord
 └── playbooks/
-    ├── vedlikehold/   oppdater.yml, omstart.yml
-    ├── sikkerhet/     ssh-nokler.yml, ssh-sikkerhet.yml, sikkerhetsoppdateringer.yml, brannmur.yml
-    ├── oppsett/       swap.yml, docker.yml
-    └── apper/         trailbound.yml
+    ├── sikkerhet/         1. Hvem slipper inn?
+    │   ├── ssh-nokler.yml
+    │   ├── ssh-sikkerhet.yml
+    │   ├── sikkerhetsoppdateringer.yml
+    │   └── brannmur.yml
+    ├── oppsett/           2. Hva trenger serveren?
+    │   ├── swap.yml
+    │   └── docker.yml
+    ├── apper/             3. Hva skal kjøre på serveren?
+    │   ├── trailbound.yml
+    │   ├── oppetidsvakt.yml
+    │   ├── files/oppetidsvakt.service       systemd-tjenesten
+    │   └── templates/oppetidsvakt.env.j2    mal for .env
+    └── vedlikehold/       Kjøres ved behov, ikke fra site.yml
+        ├── oppdater.yml
+        ├── omstart.yml
+        ├── diskplass.yml
+        └── minne.yml
 ```
+
+Sikkerhet, oppsett og apper bygger serveren. Vedlikehold er ikke med i `site.yml`, for det skal bare skje når jeg velger det.
 
 ## Playbooks
 
 | Playbook | Hva den gjør |
 | --- | --- |
-| `vedlikehold/oppdater.yml` | Oppdaterer pakkene, sier om omstart trengs, og sjekker at nettsiden svarer |
-| `vedlikehold/omstart.yml` | Starter på nytt bare hvis det trengs, og venter til nettsiden svarer |
 | `sikkerhet/ssh-nokler.yml` | Legger SSH-nøklene mine fra GitHub inn på serveren |
 | `sikkerhet/ssh-sikkerhet.yml` | Bare nøkler, ingen passord, og root kan ikke logge inn |
 | `sikkerhet/sikkerhetsoppdateringer.yml` | Serveren installerer sikkerhetsoppdateringer selv hver dag |
@@ -50,6 +67,22 @@ ansible-oracle/
 | `oppsett/swap.yml` | Lager 2 GB swap, så programmer ikke krasjer når minnet er fullt |
 | `oppsett/docker.yml` | Installerer Docker og Compose, og gir `ubuntu` tilgang |
 | `apper/trailbound.yml` | Kloner nettsiden, lager nettverk og volumer, bygger og starter TRAILBOUND |
+| `apper/oppetidsvakt.yml` | Henter Oppetidsvakt, lager `.env` med passord fra Vault, og kjører den som systemd-tjeneste |
+| `vedlikehold/oppdater.yml` | Oppdaterer pakkene, sier om omstart trengs, og sjekker at nettsiden svarer |
+| `vedlikehold/omstart.yml` | Starter på nytt bare hvis det trengs, og venter til nettsiden svarer |
+| `vedlikehold/diskplass.yml` | Viser diskplassen på serveren |
+| `vedlikehold/minne.yml` | Viser minne og swap på serveren |
+
+## Oppetidsvakt
+
+Oppetidsvakt sjekker nettsiden og varsler på ntfy og e-post når den går ned eller kommer opp igjen.
+
+1. Koden hentes fra GitHub-repoet `oppetidsvakt`.
+2. `.env` lages fra malen `oppetidsvakt.env.j2`. Passordene fylles inn fra Vault, filen får `0600`, og `no_log` hindrer at de vises i loggen.
+3. Tjenestefila legges i `/etc/systemd/system/`, så programmet starter etter omstart og igjen hvis det krasjer.
+4. En handler starter tjenesten på nytt bare når koden, `.env` eller tjenestefila er endret.
+
+Testet ved å stoppe nettsiden med vilje: varselet kom fram, og andre kjøring av playbooken ga `changed=0`.
 
 ## Sammenheng med docker-web-cicd
 
@@ -71,6 +104,7 @@ Etter det tar CI/CD over. Ansible rører ikke repoet når det først finnes.
 - **Brannmuren sjekkes, ikke skrives på nytt.** Oracles regler er allerede riktige.
 - **Repoet klones bare hvis det mangler**, så CI/CD og deploy-nøkkelen ikke blir rørt.
 - **Docker fra Ubuntus egne pakker.**
+- **Passord bare i Vault.** Malen inneholder bare variabelnavn, så den kan ligge i Git.
 
 ## Hvor jeg kjører Ansible fra
 
@@ -85,7 +119,14 @@ Begge har repoet i `~/web-projects/ansible-oracle`, sin egen SSH-nøkkel og `~/.
 
 Passordene ligger kryptert i `group_vars/oracle/vault.yml`. Vault-passordet ligger i `~/.vault_pass` på hver maskin (`chmod 600`) og i Passwords-appen.
 
-- Se: `ansible-vault view group_vars/oracle/vault.yml`
+| Variabel | Brukes til |
+| --- | --- |
+| `vault_grafana_passord` | Innlogging i Grafana |
+| `vault_smtp_passord` | Gmail-app-passord for varsler |
+| `vault_ntfy_emne` | ntfy-emnet for mobilvarsler |
+| `vault_varsel_til` | E-postadressen som får varslene |
+
+- Se navnene: `ansible-vault view group_vars/oracle/vault.yml | cut -d: -f1`
 - Endre: `EDITOR=nano ansible-vault edit group_vars/oracle/vault.yml`
 
 ## Ny maskin
@@ -115,11 +156,12 @@ Alle playbookene er idempotente: de endrer bare det som ikke allerede er riktig.
 
 - Bare én server i `inventory.ini`.
 - `site.yml` kan ikke bygge serveren helt fra null. Dette må gjøres for hånd:
-  - overvåkingen (med Grafana-passordet) og Oppetidsvakt
+  - overvåkingen (med Grafana-passordet)
   - `~/deploy.sh`
   - deploy-nøkkelen med tvunget kommando i `authorized_keys`
 - Portene 8082, 3000 og 9090 er åpne på alle nettverkskort i Docker. Docker går forbi iptables. Det er Oracles Security List som stopper dem.
 - `brannmur.yml` sjekker reglene, men lager dem ikke. En server uten Oracles standardregler får derfor ingen brannmur.
+- Oppetidsvakt kjører på samme server som den overvåker. Går hele serveren ned, kommer det ikke noe varsel.
 - `ssh-nokler.yml` fjerner ikke nøkler som er slettet fra GitHub.
 - Brukeren `ubuntu` er i docker-gruppen. Det gir nesten samme makt som root.
 - I WSL må repoet ligge i Linux-hjemmemappen (`~`), ikke under `/mnt/c/`. Ellers hopper Ansible over `ansible.cfg`.
