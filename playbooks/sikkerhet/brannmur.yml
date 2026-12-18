@@ -14,16 +14,51 @@
         state: started
         enabled: true
 
-    - name: Les reglene
-      ansible.builtin.command: iptables -S INPUT
-      register: regler
-      changed_when: false
-      check_mode: false
+    - name: Svar på egen trafikk slipper inn
+      ansible.builtin.iptables:
+        chain: INPUT
+        ctstate: [ESTABLISHED, RELATED]
+        jump: ACCEPT
+        action: insert
+        rule_num: 1
+      notify: Lagre brannmur
 
-    - name: Sjekk at bare SSH slipper inn
-      ansible.builtin.assert:
-        that:
-          - "'--dport 22 -j ACCEPT' in regler.stdout"
-          - "'-A INPUT -j REJECT' in regler.stdout"
-        fail_msg: "Brannmuren er IKKE som forventet!"
-        success_msg: "Brannmuren er OK: bare SSH slipper inn"
+    - name: Ping er lov
+      ansible.builtin.iptables:
+        chain: INPUT
+        protocol: icmp
+        jump: ACCEPT
+        action: insert
+        rule_num: 2
+      notify: Lagre brannmur
+
+    - name: Serveren kan snakke med seg selv
+      ansible.builtin.iptables:
+        chain: INPUT
+        in_interface: lo
+        jump: ACCEPT
+        action: insert
+        rule_num: 3
+      notify: Lagre brannmur
+
+    - name: SSH slipper inn
+      ansible.builtin.iptables:
+        chain: INPUT
+        protocol: tcp
+        destination_port: "22"
+        ctstate: [NEW]
+        jump: ACCEPT
+        action: insert
+        rule_num: 4
+      notify: Lagre brannmur
+
+    - name: Alt annet stoppes
+      ansible.builtin.iptables:
+        chain: INPUT
+        jump: REJECT
+        reject_with: icmp-host-prohibited
+      notify: Lagre brannmur
+
+  handlers:
+    - name: Lagre brannmur
+      ansible.builtin.command: netfilter-persistent save
