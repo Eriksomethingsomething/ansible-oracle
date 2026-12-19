@@ -1,0 +1,15 @@
+- name: Deploy fra GitHub Actions
+  hosts: oracle
+  tasks:
+    - name: Legg deploy.sh i hjemmemappen
+      ansible.builtin.copy:
+        src: /home/ubuntu/web-projects/docker-web-cicd/scripts/deploy.sh
+        dest: /home/ubuntu/deploy.sh
+        remote_src: true
+        mode: "0755"
+
+    - name: Deploy-nokkelen kan bare kjore deploy.sh
+      ansible.posix.authorized_key:
+        user: ubuntu
+        key: "{{ lookup('file', 'files/deploy_key.pub') }}"
+        key_options: 'restrict,command="/home/ubuntu/deploy.sh"'
