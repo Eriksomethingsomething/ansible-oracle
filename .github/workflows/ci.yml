@@ -1,0 +1,33 @@
+name: Ansible CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  syntaks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hent koden
+        uses: actions/checkout@v4
+
+      - name: Installer Ansible
+        run: pipx install ansible-core
+
+      - name: Installer tillegg
+        run: ansible-galaxy collection install ansible.posix
+
+      - name: Sjekk syntaks i alle playbooks
+        env:
+          ANSIBLE_VAULT_PASSWORD_FILE: /tmp/vault_pass
+        run: |
+          echo dummy > /tmp/vault_pass
+          for f in site.yml playbooks/*/*.yml; do
+            echo "Sjekker $f"
+            ansible-playbook "$f" --syntax-check -i localhost,
+          done
