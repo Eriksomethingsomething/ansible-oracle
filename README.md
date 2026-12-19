@@ -20,9 +20,9 @@ ansible-playbook site.yml
 
 1. Sikkerhet: SSH-nøkler, SSH-sikkerhet, sikkerhetsoppdateringer, brannmur
 2. Grunnmur: swap og Docker
-3. Apper: TRAILBOUND og Oppetidsvakt
+3. Apper: TRAILBOUND, deploy, overvåking og Oppetidsvakt
 
-Rekkefølgen betyr noe: serveren sikres før noe annet, og Docker må finnes før appene kan starte.
+Rekkefølgen betyr noe: serveren sikres før noe annet, og Docker må finnes før appene kan starte. Repoet til TRAILBOUND må også finnes før deploy og overvåking, fordi `deploy.sh` og overvåkingen ligger der.
 
 ## Struktur
 
@@ -31,8 +31,20 @@ ansible-oracle/
 ├── ansible.cfg            innstillinger: SSH-nøkkel og Vault-passordfil
 ├── inventory.ini          serverlista: hvilke servere Ansible styrer
 ├── site.yml               kjører alt oppsett i riktig rekkefølge
+├── .github/workflows/
+│   └── ci.yml             sjekker syntaksen ved hver push
 ├── group_vars/oracle/
 │   └── vault.yml          krypterte passord
+├── roles/                 appene som roller
+│   ├── oppetidsvakt/
+│   │   ├── tasks/main.yml
+│   │   ├── handlers/main.yml
+│   │   ├── files/oppetidsvakt.service       systemd-tjenesten
+│   │   └── templates/oppetidsvakt.env.j2    mal for .env
+│   └── overvaking/
+│       ├── tasks/main.yml
+│       ├── handlers/main.yml
+│       └── templates/monitoring.env.j2      mal for monitoring/.env
 └── playbooks/
     ├── sikkerhet/         1. Hvem slipper inn?
     │   ├── ssh-nokler.yml
@@ -44,14 +56,16 @@ ansible-oracle/
     │   └── docker.yml
     ├── apper/             3. Hva skal kjøre på serveren?
     │   ├── trailbound.yml
+    │   ├── deploy.yml
+    │   ├── overvaking.yml
     │   ├── oppetidsvakt.yml
-    │   ├── files/oppetidsvakt.service       systemd-tjenesten
-    │   └── templates/oppetidsvakt.env.j2    mal for .env
+    │   └── files/deploy_key.pub             offentlig del av deploy-nøkkelen
     └── vedlikehold/       Kjøres ved behov, ikke fra site.yml
         ├── oppdater.yml
         ├── omstart.yml
         ├── diskplass.yml
-        └── minne.yml
+        ├── minne.yml
+        └── grafana-passord.yml
 ```
 
 Sikkerhet, oppsett og apper bygger serveren. Vedlikehold er ikke med i `site.yml`, for det skal bare skje når jeg velger det.
@@ -69,7 +83,7 @@ Kjøres først, fordi serveren står på internett fra den blir laget.
 | `ssh-nokler.yml` | Legger SSH-nøklene mine fra GitHub inn på serveren |
 | `ssh-sikkerhet.yml` | Bare nøkler, ingen passord, og root kan ikke logge inn |
 | `sikkerhetsoppdateringer.yml` | Serveren installerer sikkerhetsoppdateringer selv hver dag |
-| `brannmur.yml` | Sjekker at brannmuren er på, og at bare SSH slipper inn |
+| `brannmur.yml` | Lager brannmuren: bare SSH og ping slipper inn, alt annet stoppes. Reglene lagres, så de gjelder etter omstart |
 
 ### 2. Oppsett: hva trenger serveren?
 
@@ -84,10 +98,14 @@ Grunnmuren som appene bygger på.
 
 Kjøres sist, fordi de trenger Docker og et sikret system.
 
+Overvåkingen og Oppetidsvakt bruker nå roller. Playbooken sier bare hvilken rolle som skal kjøres, og selve jobben ligger i `roles/`. Det gir gjenbruk: samme rolle kan brukes i en annen playbook eller på en annen server. Og det gir fast struktur: hver app har oppgaver, handlers, maler og filer på samme sted.
+
 | Playbook | Hva den gjør |
 | --- | --- |
 | `trailbound.yml` | Kloner nettsiden, lager nettverk og volumer, bygger og starter TRAILBOUND |
-| `oppetidsvakt.yml` | Henter Oppetidsvakt, lager `.env` med passord fra Vault, og kjører den som systemd-tjeneste |
+| `deploy.yml` | Legger `deploy.sh` i hjemmemappen, og legger inn deploy-nøkkelen slik at den bare kan kjøre `deploy.sh` |
+| `overvaking.yml` | Kjører rollen `overvaking`: lager `monitoring/.env` med passord fra Vault, og starter Prometheus og Grafana |
+| `oppetidsvakt.yml` | Kjører rollen `oppetidsvakt`: henter koden, lager `.env` med passord fra Vault, og kjører den som systemd-tjeneste |
 
 ### Vedlikehold: holde serveren frisk
 
@@ -99,10 +117,32 @@ Ikke med i `site.yml`. Oppsett gjøres når serveren bygges, vedlikehold når je
 | `omstart.yml` | Starter på nytt bare hvis det trengs, og venter til nettsiden svarer |
 | `diskplass.yml` | Viser diskplassen på serveren |
 | `minne.yml` | Viser minne og swap på serveren |
+| `grafana-passord.yml` | Setter Grafana-passordet til det som ligger i Vault |
+
+## Roller
+
+En rolle er en mappe med fast oppsett. Ansible finner den i `roles/`, fordi `ansible.cfg` har `roles_path = ./roles`.
+
+| Mappe | Innhold |
+| --- | --- |
+| `tasks/main.yml` | Stegene som skal kjøres |
+| `handlers/main.yml` | Omstart, som bare skjer når noe er endret |
+| `templates/` | Maler som fylles inn med verdier fra Vault |
+| `files/` | Filer som kopieres som de er |
+
+Ansible leter selv i `templates/` og `files/`, så stiene i oppgavene blir korte.
+
+## CI
+
+`.github/workflows/ci.yml` kjører ved hver push og pull request til `main`. Den installerer Ansible og sjekker syntaksen i `site.yml` og alle playbookene med `--syntax-check`. Da oppdager jeg skrivefeil før jeg kjører noe mot serveren.
+
+Den kobler seg ikke til serveren. Vault-passordet i CI er bare en plassholder, så ingen hemmeligheter ligger i GitHub.
+
+Det er CI, ikke CD: GitHub kjører ikke playbookene. Det ville krevd full tilgang til serveren i GitHub, altså en SSH-nøkkel med sudo og Vault-passordet. Deploy-nøkkelen til `docker-web-cicd` kan bare kjøre `deploy.sh`, og slik vil jeg ha det.
 
 ## Oppetidsvakt
 
-Oppetidsvakt sjekker nettsiden og varsler på ntfy og e-post når den går ned eller kommer opp igjen.
+Oppetidsvakt sjekker nettsiden og varsler på ntfy og e-post når den går ned eller kommer opp igjen. Alt under ligger i rollen `roles/oppetidsvakt`.
 
 1. Koden hentes fra GitHub-repoet `oppetidsvakt`.
 2. `.env` lages fra malen `oppetidsvakt.env.j2`. Passordene fylles inn fra Vault, filen får `0600`, og `no_log` hindrer at de vises i loggen.
@@ -121,6 +161,8 @@ Testet ved å stoppe nettsiden med vilje: varselet kom fram, og andre kjøring a
 
 `trailbound.yml` står for første oppstart. Den kloner repoet og lager Docker-nettverket `docker-web-cicd_default`. Den lager også volumene til overvåkingen og bygger `nginx-website:local`.
 
+`deploy.yml` legger `deploy.sh` og deploy-nøkkelen på plass, så GitHub Actions kan deploye.
+
 Etter det tar CI/CD over. Ansible rører ikke repoet når det først finnes.
 
 ## Valg jeg har tatt
@@ -128,7 +170,7 @@ Etter det tar CI/CD over. Ansible rører ikke repoet når det først finnes.
 - **Ingen automatisk omstart.** Det gjør jeg med `omstart.yml`.
 - **SSH-nøkler legges bare til, aldri slettes.** Da kan jeg ikke låse meg ute.
 - **Root kan ikke logge inn.** Innstillingene ligger i `00-sikkerhet.conf`, og fila testes med `sshd -t` før den lagres.
-- **Brannmuren sjekkes, ikke skrives på nytt.** Oracles regler er allerede riktige.
+- **Ansible lager brannmuren.** Da får også en ny server riktige regler, uten å stole på Oracles standardoppsett.
 - **Repoet klones bare hvis det mangler**, så CI/CD og deploy-nøkkelen ikke blir rørt.
 - **Docker fra Ubuntus egne pakker.**
 - **Passord bare i Vault.** Malen inneholder bare variabelnavn, så den kan ligge i Git.
@@ -155,6 +197,7 @@ Passordene ligger kryptert i `group_vars/oracle/vault.yml`. Vault-passordet ligg
 
 - Se navnene: `ansible-vault view group_vars/oracle/vault.yml | cut -d: -f1`
 - Endre: `EDITOR=nano ansible-vault edit group_vars/oracle/vault.yml`
+- Rotere Grafana-passordet: endre `vault_grafana_passord`, og kjør `playbooks/vedlikehold/grafana-passord.yml`. Grafana leser passordet fra `.env` bare første gang den starter. Etter det ligger det i Grafanas egen database, så det må byttes med `grafana cli`, som playbooken gjør.
 
 ## Ny maskin
 
@@ -182,12 +225,6 @@ Alle playbookene er idempotente: de endrer bare det som ikke allerede er riktig.
 ## Kjente begrensninger
 
 - Bare én server i `inventory.ini`.
-- `site.yml` kan ikke bygge serveren helt fra null. Dette må gjøres for hånd:
-  - overvåkingen (med Grafana-passordet)
-  - `~/deploy.sh`
-  - deploy-nøkkelen med tvunget kommando i `authorized_keys`
-- Portene 8082, 3000 og 9090 er åpne på alle nettverkskort i Docker. Docker går forbi iptables. Det er Oracles Security List som stopper dem.
-- `brannmur.yml` sjekker reglene, men lager dem ikke. En server uten Oracles standardregler får derfor ingen brannmur.
 - Oppetidsvakt kjører på samme server som den overvåker. Går hele serveren ned, kommer det ikke noe varsel.
 - `ssh-nokler.yml` fjerner ikke nøkler som er slettet fra GitHub.
 - Brukeren `ubuntu` er i docker-gruppen. Det gir nesten samme makt som root.
