@@ -1,0 +1,14 @@
+- name: Lag monitoring/.env med passord fra Vault
+  ansible.builtin.template:
+    src: monitoring.env.j2
+    dest: /home/ubuntu/web-projects/docker-web-cicd/monitoring/.env
+    mode: "0600"
+  no_log: true
+  notify: Restart overvaking
+
+- name: Start Prometheus og Grafana
+  ansible.builtin.command:
+    cmd: docker compose -p monitoring -f monitoring/compose.yaml up -d
+    chdir: /home/ubuntu/web-projects/docker-web-cicd
+  register: compose
+  changed_when: "'Started' in compose.stderr or 'Recreated' in compose.stderr"

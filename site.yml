@@ -13,4 +13,5 @@
 # 3. Appene
 - import_playbook: playbooks/apper/trailbound.yml
 - import_playbook: playbooks/apper/deploy.yml
+- import_playbook: playbooks/apper/overvaking.yml
 - import_playbook: playbooks/apper/oppetidsvakt.yml

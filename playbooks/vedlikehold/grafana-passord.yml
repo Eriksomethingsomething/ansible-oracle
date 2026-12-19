@@ -1,0 +1,15 @@
+- name: Bytt Grafana-passordet til det som ligger i Vault
+  hosts: oracle
+  tasks:
+    - name: Sett nytt admin-passord i Grafana
+      ansible.builtin.command:
+        argv:
+          - docker
+          - exec
+          - grafana
+          - grafana
+          - cli
+          - admin
+          - reset-admin-password
+          - "{{ vault_grafana_passord }}"
+      no_log: true

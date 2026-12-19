@@ -1,0 +1,4 @@
+- name: Restart overvaking
+  ansible.builtin.command:
+    cmd: docker compose -p monitoring -f monitoring/compose.yaml up -d --force-recreate
+    chdir: /home/ubuntu/web-projects/docker-web-cicd

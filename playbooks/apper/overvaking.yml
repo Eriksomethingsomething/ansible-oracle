@@ -1,0 +1,4 @@
+- name: Sett opp overvaking
+  hosts: oracle
+  roles:
+    - overvaking
