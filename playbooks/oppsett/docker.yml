@@ -26,3 +26,7 @@
         name: ubuntu
         groups: docker
         append: true
+
+    # 4. Logg inn på nytt, så den nye gruppen gjelder med en gang
+    - name: Ny SSH-tilkobling, så docker-gruppen gjelder
+      ansible.builtin.meta: reset_connection
