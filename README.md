@@ -1,6 +1,11 @@
 # ansible-oracle
 
-Ansible-oppsett som sikrer, setter opp og vedlikeholder Oracle Cloud-serveren min (`docker-web-cicd`), der nettsiden TRAILBOUND, overvåkingen og Oppetidsvakt kjører.
+Kode som lager, sikrer, setter opp og vedlikeholder Oracle Cloud-serveren min (`docker-web-cicd`), der nettsiden TRAILBOUND, overvåkingen og Oppetidsvakt kjører.
+
+Prosjektet bruker to verktøy:
+
+- **Terraform lager serveren:** nettverk, brannmur i Oracle og selve maskinen.
+- **Ansible setter den opp:** sikkerhet, Docker og appene.
 
 Ansible kobler seg til serveren over SSH. Ingenting må installeres på serveren utenom SSH og Python.
 
@@ -35,6 +40,12 @@ ansible-oracle/
 │   └── ci.yml             sjekker syntaksen ved hver push
 ├── group_vars/oracle/
 │   └── vault.yml          krypterte passord
+├── terraform/             lager en testserver i Oracle
+│   ├── main.tf            kobler til Oracle, finner availability domain
+│   ├── network.tf         VCN, subnet, internet gateway, rute, Security List
+│   ├── server.tf          selve serveren, og IP-en som output
+│   ├── .terraform.lock.hcl  låser versjonen av Oracle-provideren
+│   └── .gitignore         holder tfstate og tfvars utenfor Git
 ├── roles/                 appene som roller
 │   ├── oppetidsvakt/
 │   │   ├── tasks/main.yml
@@ -151,6 +162,64 @@ Oppetidsvakt sjekker nettsiden og varsler på ntfy og e-post når den går ned e
 
 Testet ved å stoppe nettsiden med vilje: varselet kom fram, og andre kjøring av playbooken ga `changed=0`.
 
+## Terraform
+
+Terraform lager serveren i Oracle Cloud fra kode. Ansible kan bare sette opp en server som allerede finnes. Terraform lager den.
+
+### Hva hver fil lager
+
+| Fil | Hva den lager |
+| --- | --- |
+| `main.tf` | Provideren `oracle/oci`, som kobler til Oracle med profilen `DEFAULT` i `~/.oci/config`. Variabelen `tenancy_ocid`. Henter listen over availability domains og viser den som output |
+| `network.tf` | VCN `test-vcn` (`10.10.0.0/16`), subnet `test-subnet` (`10.10.1.0/24`), internet gateway, en rute som sender all trafikk ut via gatewayen, og Security List `test-brannmur` |
+| `server.tf` | Serveren `test-server`: nyeste Ubuntu 24.04, formen `VM.Standard.E2.1.Micro` (Always Free, AMD), offentlig IP og min offentlige SSH-nøkkel. Output `test_server_ip` viser IP-en |
+
+Security List slipper bare inn TCP på port 22 (SSH). Alt annet inn stoppes, og all trafikk ut er lov. Det er den samme regelen som på den ekte serveren. Inne på serveren lager `brannmur.yml` i tillegg sin egen brannmur.
+
+### Kommandoene
+
+Kjøres fra mappen `terraform/`:
+
+```bash
+cd terraform
+terraform init      # laster ned Oracle-provideren, én gang
+terraform plan      # viser hva som blir laget, endrer ingenting
+terraform apply     # lager alt, spør om ja først
+terraform destroy   # sletter alt Terraform har laget
+```
+
+Les alltid `plan` før `apply`. Da ser jeg hva som blir laget, endret eller slettet før det skjer.
+
+### Hva som aldri ligger i Git
+
+| Fil | Hvorfor |
+| --- | --- |
+| `~/.oci/config` og API-nøkkelen | Gir full tilgang til Oracle-kontoen. Ligger bare i hjemmemappen, aldri i repoet |
+| `*.tfvars` | Verdier for variablene, som `tenancy_ocid`. Kontoinfo hører ikke hjemme i Git |
+| `*.tfstate` | Terraforms oversikt over alt den har laget, med ID-er og IP-adresser. Kan også inneholde hemmeligheter i klartekst |
+
+`terraform/.gitignore` stopper `*.tfvars`, `*.tfstate` og mappen `.terraform/`. Ligger noe av dette først på GitHub, ligger det i historikken selv om fila slettes senere.
+
+## Testmiljø
+
+Med Terraform kan jeg teste `site.yml` på en helt tom server uten å røre den ekte.
+
+1. `terraform apply` lager en tom testserver og skriver ut IP-en.
+2. IP-en legges i `inventory-test.ini`. Fila ligger i `.gitignore`, så IP-en havner ikke i Git.
+3. `ansible-playbook -i inventory-test.ini site.yml` setter opp testserveren fra null.
+4. Andre kjøring skal gi `changed=0`. Da er playbookene idempotente.
+5. `terraform destroy` sletter serveren og hele nettverket.
+
+Resultat fra testen: `site.yml` bygget en tom server uten feil, og andre kjøring ga `changed=0` og `failed=0`.
+
+## Feil funnet i testmiljøet
+
+`docker.yml` legger `ubuntu` i docker-gruppen. Men en ny gruppe gjelder først ved neste innlogging, og Ansible gjenbruker samme SSH-tilkobling gjennom hele kjøringen. Derfor fikk de neste playbookene ikke brukt Docker uten sudo.
+
+Løst med `meta: reset_connection` sist i `docker.yml`. Den lukker tilkoblingen, så Ansible logger inn på nytt og gruppen gjelder med en gang.
+
+Feilen viste seg aldri på den gamle serveren. Der var `ubuntu` allerede i docker-gruppen fra før. Bare en helt tom server avslørte den.
+
 ## Sammenheng med docker-web-cicd
 
 | | ansible-oracle | docker-web-cicd |
@@ -229,3 +298,4 @@ Alle playbookene er idempotente: de endrer bare det som ikke allerede er riktig.
 - `ssh-nokler.yml` fjerner ikke nøkler som er slettet fra GitHub.
 - Brukeren `ubuntu` er i docker-gruppen. Det gir nesten samme makt som root.
 - I WSL må repoet ligge i Linux-hjemmemappen (`~`), ikke under `/mnt/c/`. Ellers hopper Ansible over `ansible.cfg`.
+- Første kjøring av `site.yml` på en ny server tar ca. 15 minutter på 1 GB RAM, mest på grunn av nedlasting av Docker-bilder.
