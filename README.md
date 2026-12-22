@@ -2,6 +2,18 @@
 
 Kode som lager, sikrer, setter opp og vedlikeholder Oracle Cloud-serveren min (`docker-web-cicd`), der nettsiden TRAILBOUND, overvåkingen og Oppetidsvakt kjører.
 
+## Ett system i tre prosjekter
+
+Tre prosjekter drifter sammen en nettside på en Oracle Cloud-server, fra tom konto til varsel på mobilen:
+
+| Prosjekt | Rolle |
+| :--- | :--- |
+| **ansible-oracle** (dette) | **Bygger serveren.** Terraform lager den, og Ansible sikrer den og setter den opp |
+| [docker-web-cicd](https://github.com/Eriksomethingsomething/docker-web-cicd) | **Leverer nettsiden.** Hver push til `main` blir testet, bygget og deployet automatisk, med rollback |
+| [oppetidsvakt](https://github.com/Eriksomethingsomething/oppetidsvakt) | **Passer på.** Sjekker nettsiden hvert 10. sekund og varsler på mobil og e-post |
+
+Diagrammet over hele systemet ligger i [docker-web-cicd](https://github.com/Eriksomethingsomething/docker-web-cicd#arkitektur).
+
 Prosjektet bruker to verktøy:
 
 - **Terraform lager serveren:** nettverk, brannmur i Oracle og selve maskinen.
