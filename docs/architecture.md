@@ -12,7 +12,7 @@ Dette dokumentet beskriver hvordan ansible-oracle er bygget opp. Se [README.md](
 
 ```text
 ansible-oracle/
-├── ansible.cfg            innstillinger: SSH-nøkkel og Vault-passordfil
+├── ansible.cfg            innstillinger: inventory, roller og Vault-passordfil
 ├── inventory.ini          serverlista: hvilke servere Ansible styrer
 ├── site.yml               kjører alt oppsett i riktig rekkefølge
 ├── .pre-commit-config.yaml  Gitleaks før hver commit (lokalt)
