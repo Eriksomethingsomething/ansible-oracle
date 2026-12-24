@@ -1,88 +1,210 @@
 # ansible-oracle
 
-Kode som sikrer, setter opp og vedlikeholder Oracle Cloud-serveren min (`docker-web-cicd`), der nettsiden TRAILBOUND, overvåkingen og Oppetidsvakt kjører. Terraform lager i tillegg en testserver, så oppsettet kan prøves på en tom maskin.
+[![Ansible CI](https://github.com/Eriksomethingsomething/ansible-oracle/actions/workflows/ci.yml/badge.svg)](https://github.com/Eriksomethingsomething/ansible-oracle/actions/workflows/ci.yml)
 
-## Ett system i tre prosjekter
+Infrastructure as Code that hardens, configures and maintains an Oracle Cloud server running the TRAILBOUND website, its monitoring stack and Oppetidsvakt. Ansible turns an empty Ubuntu server into a secured production host in one run, and Terraform creates a disposable test server so the full setup can be verified on a clean machine.
 
-Tre prosjekter drifter sammen en nettside på en Oracle Cloud-server, fra tom server til varsel på mobilen:
+## Getting Started
 
-| Prosjekt | Rolle |
-| :--- | :--- |
-| **ansible-oracle** (dette) | **Setter opp serveren.** Ansible sikrer den og setter den opp. Terraform lager en testserver |
-| [docker-web-cicd](https://github.com/Eriksomethingsomething/docker-web-cicd) | **Leverer nettsiden.** Hver push til `main` blir testet, bygget og deployet automatisk, med rollback |
-| [oppetidsvakt](https://github.com/Eriksomethingsomething/oppetidsvakt) | **Passer på.** Sjekker nettsiden hvert 10. sekund og varsler på mobil og e-post |
+### Prerequisites
 
-Diagrammet over hele systemet ligger i [docker-web-cicd](https://github.com/Eriksomethingsomething/docker-web-cicd#arkitektur).
+On the machine you run Ansible from (Linux, macOS, or WSL on Windows):
 
-## Terraform og Ansible
+- Python 3 and [pipx](https://pipx.pypa.io/)
+- `ansible-core` and the `ansible.posix` collection
+- Git
+- An SSH key with access to the server (the inventory uses `~/.ssh/oracle_ansible`)
+- The Ansible Vault password
 
-| | Terraform | Ansible |
-| --- | --- | --- |
-| Gjør | Lager en server: nettverk, brannmur i Oracle og selve maskinen | Setter opp en server som finnes: sikkerhet, Docker og appene |
-| Brukes på | Bare testserveren. Den ekte serveren er ikke laget med Terraform | Den ekte serveren og testserveren |
-| Kobler til | Oracle Cloud via API | Serveren over SSH. Trenger bare SSH og Python der |
+For the optional test server:
 
-Prosjektet er en del av et DevSecOps-oppsett. Serveren sikres før noe annet settes opp, passord ligger bare i Vault, og CI leter etter hemmeligheter og usikkert oppsett ved hver push.
+- [Terraform](https://developer.hashicorp.com/terraform/install)
+- An Oracle Cloud API key configured in `~/.oci/config` (profile `DEFAULT`)
 
-## Hva site.yml setter opp
+The target server only needs SSH and Python 3.
 
-`site.yml` kjører playbookene i denne rekkefølgen:
+### Installation
 
-1. **Sikkerhet:** SSH-nøkler fra GitHub, SSH uten passord og root, daglige sikkerhetsoppdateringer og brannmur (bare SSH og ping inn)
-2. **Grunnmur:** 2 GB swap og Docker
-3. **Apper:** TRAILBOUND, `deploy.sh` med låst deploy-nøkkel, overvåking og Oppetidsvakt
+1. Install Ansible and the required collection:
 
-Rekkefølgen betyr noe: serveren sikres før noe annet, og Docker må finnes før appene kan starte. Repoet til TRAILBOUND må også finnes før deploy og overvåking, fordi `deploy.sh` og overvåkingen ligger der.
+   ```bash
+   pipx install ansible-core
+   ansible-galaxy collection install ansible.posix
+   ```
 
-Vedlikehold (oppdatering, omstart, disk, minne, Grafana-passord) er ikke med i `site.yml`. Det kjører jeg selv når det trengs.
+2. Clone the repository:
 
-## Slik kjører du det
+   ```bash
+   git clone https://github.com/Eriksomethingsomething/ansible-oracle.git
+   cd ansible-oracle
+   ```
 
-Krever SSH-nøkkel til serveren og Vault-passordet i `~/.vault_pass`. Se [docs/operations.md](docs/operations.md#2-ny-maskin) for ny maskin.
+3. Store the Vault password in `~/.vault_pass` (referenced by `ansible.cfg`) and restrict its permissions:
+
+   ```bash
+   nano ~/.vault_pass
+   chmod 600 ~/.vault_pass
+   ```
+
+4. Verify the connection to the server:
+
+   ```bash
+   ansible oracle -m ping
+   ```
+
+   The expected answer is `pong`.
+
+> On WSL, clone the repository into the Linux home directory (`~`), not under `/mnt/c/`. Otherwise Ansible ignores `ansible.cfg`.
+
+## Usage
+
+### Configure the whole server
 
 ```bash
-ansible-playbook site.yml                                    # hele serveren
-ansible-playbook playbooks/oppsett/swap.yml --check --diff   # test én playbook
-ansible-playbook playbooks/oppsett/swap.yml                  # kjør én playbook
+ansible-playbook site.yml
 ```
 
-Alle playbookene er idempotente: de endrer bare det som ikke allerede er riktig.
+### Run a single playbook
 
-## CI
+Always do a dry run first:
 
-`.github/workflows/ci.yml` kjører ved hver push og pull request til `main`:
+```bash
+ansible-playbook playbooks/oppsett/swap.yml --check --diff   # dry run
+ansible-playbook playbooks/oppsett/swap.yml                  # apply
+```
 
-| Jobb | Hva den gjør |
-| --- | --- |
-| `hemmeligheter` | Gitleaks `v8.30.1` leter etter hemmeligheter i hele Git-historikken. Funn skrives ut sladdet |
-| `oppsett` | Trivy `0.77.0` sjekker oppsettet i repoet, blant annet Terraform. Feiler ved `HIGH` eller `CRITICAL` |
-| `syntaks` | Installerer Ansible og sjekker syntaksen i `site.yml` og alle playbookene med `--syntax-check` |
+When changing SSH or firewall settings, keep an existing SSH session open as a fallback.
 
-Hele historikken sjekkes, fordi en hemmelighet som er slettet senere, fortsatt ligger i Git. Syntakssjekken fanger skrivefeil før jeg kjører noe mot serveren. CI kobler seg ikke til serveren.
+### Maintenance
 
-## Test fra tom server
+Maintenance playbooks are not part of `site.yml` and are run when needed:
 
-Terraform lager en tom testserver, `site.yml` kjøres to ganger, og så slettes serveren. Fremgangsmåten står i [docs/operations.md](docs/operations.md#6-testmiljø).
+```bash
+ansible-playbook playbooks/vedlikehold/oppdater.yml          # update packages
+ansible-playbook playbooks/vedlikehold/omstart.yml           # reboot only if required
+ansible-playbook playbooks/vedlikehold/diskplass.yml         # show disk usage
+ansible-playbook playbooks/vedlikehold/minne.yml             # show memory and swap
+ansible-playbook playbooks/vedlikehold/grafana-passord.yml   # apply Grafana password from Vault
+```
 
-Siste test, 24.12.2026:
+### Manage secrets
 
-| Kjøring av `site.yml` | Resultat |
-| --- | --- |
-| Første | `changed=29`, `failed=0` |
-| Andre | `changed=0` |
+Secrets are encrypted in `group_vars/oracle/vault.yml`:
 
-Etterpå fjernet jeg serveren med `terraform destroy`.
+```bash
+ansible-vault view group_vars/oracle/vault.yml | cut -d: -f1   # list variable names
+EDITOR=nano ansible-vault edit group_vars/oracle/vault.yml     # edit
+```
 
-## Viktigste begrensninger
+### Test on a clean server
 
-- **Trivy fanget ikke at port 22 er åpen for alle på testserveren.** Security List i `network.tf` slipper inn SSH fra `0.0.0.0/0`, og `trivy config` i CI ga ingen feil. Skanneren finner bare det den har regler for, så grønn CI betyr ikke at alt er sikkert.
-- Oppetidsvakt kjører på samme server som den overvåker. Går hele serveren ned, kan ikke Oppetidsvakt selv varsle. Da er det bare livstegnet til Healthchecks.io som uteblir.
-- Brukeren `ubuntu` er i docker-gruppen. Det gir nesten samme makt som root.
-- `ssh-nokler.yml` fjerner ikke nøkler som er slettet fra GitHub.
+Terraform creates a temporary test server. The real server is not managed by Terraform.
 
-Alle begrensningene: [docs/architecture.md](docs/architecture.md#11-alle-kjente-begrensninger).
+```bash
+cd terraform
+terraform init      # download the Oracle provider (first time only)
+terraform plan      # preview changes
+terraform apply     # create the test server and print its IP
+```
 
-## Dokumentasjon
+Add the IP to `inventory-test.ini` (ignored by Git) under an `[oracle]` group, then run:
 
-- [docs/architecture.md](docs/architecture.md): struktur, alle playbooks, roller, Oppetidsvakt, Terraform-filene, Vault-variabler, valg jeg har tatt og alle begrensninger.
-- [docs/operations.md](docs/operations.md): maskiner, ny maskin, kjøre playbooks, Vault, Terraform-kommandoer, testmiljøet og feilen det fant.
+```bash
+cd ..
+ansible-playbook -i inventory-test.ini site.yml   # first run configures the server
+ansible-playbook -i inventory-test.ini site.yml   # second run should report changed=0
+cd terraform && terraform destroy                 # remove the server and network
+```
+
+## Technology and Features
+
+### Features
+
+`site.yml` runs the playbooks in this order:
+
+| Step | Playbook | What it does |
+| :--- | :--- | :--- |
+| Security | `sikkerhet/ssh-nokler.yml` | Installs the owner's SSH keys from GitHub |
+| | `sikkerhet/ssh-sikkerhet.yml` | Disables password and root login, validated with `sshd -t` |
+| | `sikkerhet/sikkerhetsoppdateringer.yml` | Enables daily automatic security updates |
+| | `sikkerhet/brannmur.yml` | Persistent iptables firewall that only allows SSH and ping |
+| Base | `oppsett/swap.yml` | Creates 2 GB of swap |
+| | `oppsett/docker.yml` | Installs Docker and Docker Compose from Ubuntu packages |
+| Apps | `apper/trailbound.yml` | Clones the website, creates the network and volumes, builds and starts it |
+| | `apper/deploy.yml` | Installs `deploy.sh` and a deploy key restricted to running only that script |
+| | `apper/overvaking.yml` | Role `overvaking`: writes `monitoring/.env` from Vault and starts the monitoring stack |
+| | `apper/oppetidsvakt.yml` | Role `oppetidsvakt`: installs Oppetidsvakt as a systemd service with secrets from Vault |
+
+Other features:
+
+- **Idempotent playbooks:** a second run of `site.yml` on a fresh server reports `changed=0`.
+- **Secrets only in Ansible Vault.** Templates contain variable names only, and secret tasks use `no_log`.
+- **Reusable roles** for the monitoring stack and Oppetidsvakt, with handlers that restart services only on change.
+- **Continuous integration** on every push and pull request to `main`:
+  - `hemmeligheter`: Gitleaks scans the full Git history for secrets.
+  - `oppsett`: Trivy scans the configuration, including Terraform, and fails on `HIGH` or `CRITICAL`.
+  - `syntaks`: `ansible-playbook --syntax-check` on `site.yml` and every playbook.
+- CI never connects to the server and holds no production secrets.
+
+### Technologies
+
+| Area | Tools |
+| :--- | :--- |
+| Configuration management | Ansible (`ansible-core`, `ansible.posix`), Ansible Vault |
+| Infrastructure as Code | Terraform with the `oracle/oci` provider |
+| Cloud | Oracle Cloud Always Free (`VM.Standard.E2.1.Micro`), Ubuntu 24.04 |
+| Server | iptables, systemd, unattended upgrades, Docker |
+| CI | GitHub Actions, Gitleaks, Trivy, pre-commit |
+
+### Project structure
+
+```text
+.
+├── ansible.cfg            # Inventory, roles path and Vault password file
+├── inventory.ini          # Production server
+├── site.yml               # Full server setup
+├── group_vars/oracle/     # Encrypted Vault variables
+├── playbooks/
+│   ├── sikkerhet/         # Security
+│   ├── oppsett/           # Base setup
+│   ├── apper/             # Applications
+│   └── vedlikehold/       # Maintenance
+├── roles/                 # overvaking, oppetidsvakt
+└── terraform/             # Test server
+```
+
+### Related projects
+
+| Project | Role |
+| :--- | :--- |
+| **ansible-oracle** (this project) | Provisions and hardens the server with Ansible, and creates a test server with Terraform |
+| [docker-web-cicd](https://github.com/Eriksomethingsomething/docker-web-cicd) | Builds, tests and deploys the website |
+| [oppetidsvakt](https://github.com/Eriksomethingsomething/oppetidsvakt) | Monitors the website and sends alerts by push notification and email |
+
+### Known limitations
+
+- Trivy did not flag that the Terraform test server allows SSH from `0.0.0.0/0`. A passing scan does not guarantee a secure configuration.
+- Only one server is defined in `inventory.ini`.
+- Oppetidsvakt runs on the server it monitors. If the whole server goes down, only the missing Healthchecks.io heartbeat reveals it.
+- The `ubuntu` user is in the `docker` group, which is close to root access.
+- `ssh-nokler.yml` adds keys but never removes keys deleted from GitHub.
+- The first run of `site.yml` on a new 1 GB server takes about 15 minutes.
+
+## Contributing and License
+
+### Contributing
+
+Bug reports and suggestions are welcome through [GitHub Issues](https://github.com/Eriksomethingsomething/ansible-oracle/issues).
+
+To contribute a change:
+
+1. Fork the repository and create a branch from `main`.
+2. Install the pre-commit hook with `pre-commit install`.
+3. Test your change with `--check --diff`, preferably against a Terraform test server.
+4. Open a pull request against `main`. All CI checks must pass before it can be merged.
+
+Never commit secrets, `*.tfvars`, `*.tfstate` or `~/.oci/config`. Store secrets in Ansible Vault.
+
+### License
+
+This project does not currently include a license file. Without a license, all rights are reserved by the author.
