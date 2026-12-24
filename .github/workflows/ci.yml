@@ -20,6 +20,21 @@ jobs:
 
       - name: Let etter hemmeligheter med Gitleaks
         run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --verbose
+
+  oppsett:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hent koden
+        uses: actions/checkout@v4
+
+      - name: Let etter usikkert oppsett med Trivy
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" \
+            ghcr.io/aquasecurity/trivy:0.77.0 config \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            /repo
+
   syntaks:
     runs-on: ubuntu-latest
     steps:
