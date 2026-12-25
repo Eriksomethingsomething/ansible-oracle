@@ -4,6 +4,19 @@
 
 Infrastructure as Code that hardens, configures and maintains an Oracle Cloud server running the TRAILBOUND website, its monitoring stack and Oppetidsvakt. Ansible turns an empty Ubuntu server into a secured production host in one run, and Terraform creates a disposable test server so the full setup can be verified on a clean machine.
 
+```mermaid
+flowchart LR
+    vault[("Ansible Vault (group_vars/oracle)")] --> ctrl
+    ctrl["Control machine: ansible-playbook site.yml"] -->|"SSH"| prod
+    ctrl -->|"SSH, inventory-test.ini"| test
+    tf["Terraform"] -->|"apply / destroy"| test["Temporary test server"]
+    subgraph prod["Oracle Cloud server (Ubuntu 24.04)"]
+        direction TB
+        sec["Step 1, security: SSH keys, SSH hardening, auto updates, firewall"] --> base["Step 2, base: swap, Docker"]
+        base --> apps["Step 3, apps: TRAILBOUND website, deploy.sh, monitoring, Oppetidsvakt"]
+    end
+```
+
 ## Getting Started
 
 ### Prerequisites
